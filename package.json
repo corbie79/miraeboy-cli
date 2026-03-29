@@ -1,0 +1,20 @@
+{
+  "name": "miraeboy-cli",
+  "version": "1.0.0",
+  "description": "miraeboy 서버 CLI 연결제어용",
+  "type": "module",
+  "bin": {
+    "miraeboy": "./bin/miraeboy.js"
+  },
+  "scripts": {
+    "start": "node bin/miraeboy.js"
+  },
+  "dependencies": {
+    "chalk": "^5.3.0",
+    "commander": "^12.1.0",
+    "ws": "^8.17.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
