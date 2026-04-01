@@ -10,7 +10,9 @@
 namespace miraeboy {
 
 Texture::~Texture() {
-    // RAII handled by wgpu::* destructors
+    if (sampler_) wgpuSamplerRelease(sampler_);
+    if (view_) wgpuTextureViewRelease(view_);
+    if (texture_) wgpuTextureRelease(texture_);
 }
 
 std::unique_ptr<Texture> Texture::load_from_file(Renderer& renderer, const std::string& path) {
@@ -26,35 +28,41 @@ std::unique_ptr<Texture> Texture::load_from_file(Renderer& renderer, const std::
     texture->height_ = static_cast<uint32_t>(height);
 
     // Create GPU texture
-    wgpu::TextureDescriptor tex_desc{};
-    tex_desc.label = path.c_str();
+    WGPUTextureDescriptor tex_desc{};
+    tex_desc.label = {path.c_str(), path.size()};
     tex_desc.size = {texture->width_, texture->height_, 1};
-    tex_desc.format = wgpu::TextureFormat::RGBA8Unorm;
-    tex_desc.usage = wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopyDst;
+    tex_desc.format = WGPUTextureFormat_RGBA8Unorm;
+    tex_desc.usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst;
     tex_desc.mipLevelCount = 1;
-    texture->texture_ = renderer.device().CreateTexture(&tex_desc);
+    tex_desc.dimension = WGPUTextureDimension_2D;
+    tex_desc.sampleCount = 1;
+    texture->texture_ = wgpuDeviceCreateTexture(renderer.device(), &tex_desc);
 
     // Upload data
-    wgpu::ImageCopyTexture dest{};
+    WGPUTexelCopyTextureInfo dest{};
     dest.texture = texture->texture_;
-    wgpu::TextureDataLayout layout{};
+    WGPUTexelCopyBufferLayout layout{};
     layout.bytesPerRow = 4 * texture->width_;
     layout.rowsPerImage = texture->height_;
-    wgpu::Extent3D size{texture->width_, texture->height_, 1};
+    WGPUExtent3D size{texture->width_, texture->height_, 1};
 
-    renderer.queue().WriteTexture(&dest, pixels, 4 * width * height, &layout, &size);
+    wgpuQueueWriteTexture(renderer.queue(), &dest, pixels,
+        4 * width * height, &layout, &size);
     stbi_image_free(pixels);
 
-    // Create view and sampler
-    texture->view_ = texture->texture_.CreateView();
+    // Create view
+    WGPUTextureViewDescriptor view_desc{};
+    texture->view_ = wgpuTextureCreateView(texture->texture_, &view_desc);
 
-    wgpu::SamplerDescriptor sampler_desc{};
-    sampler_desc.magFilter = wgpu::FilterMode::Linear;
-    sampler_desc.minFilter = wgpu::FilterMode::Linear;
-    sampler_desc.mipmapFilter = wgpu::MipmapFilterMode::Linear;
-    sampler_desc.addressModeU = wgpu::AddressMode::Repeat;
-    sampler_desc.addressModeV = wgpu::AddressMode::Repeat;
-    texture->sampler_ = renderer.device().CreateSampler(&sampler_desc);
+    // Create sampler
+    WGPUSamplerDescriptor sampler_desc{};
+    sampler_desc.magFilter = WGPUFilterMode_Linear;
+    sampler_desc.minFilter = WGPUFilterMode_Linear;
+    sampler_desc.mipmapFilter = WGPUMipmapFilterMode_Linear;
+    sampler_desc.addressModeU = WGPUAddressMode_Repeat;
+    sampler_desc.addressModeV = WGPUAddressMode_Repeat;
+    sampler_desc.addressModeW = WGPUAddressMode_Repeat;
+    texture->sampler_ = wgpuDeviceCreateSampler(renderer.device(), &sampler_desc);
 
     log::renderer().info("Loaded texture: {} ({}x{})", path, width, height);
     return texture;
@@ -75,50 +83,53 @@ std::unique_ptr<Texture> Texture::load_ktx(Renderer& renderer, const std::string
     texture->height_ = ktx_texture->baseHeight;
 
     // Determine format (ASTC support)
-    wgpu::TextureFormat format = wgpu::TextureFormat::RGBA8Unorm;
+    WGPUTextureFormat format = WGPUTextureFormat_RGBA8Unorm;
     if (ktxTexture2_NeedsTranscoding(ktx_texture)) {
         ktxTexture2_TranscodeBasis(ktx_texture, KTX_TTF_ASTC_4x4_RGBA, 0);
-        format = wgpu::TextureFormat::ASTC4x4Unorm;
+        format = WGPUTextureFormat_ASTC4x4Unorm;
     }
 
-    wgpu::TextureDescriptor tex_desc{};
-    tex_desc.label = path.c_str();
+    WGPUTextureDescriptor tex_desc{};
+    tex_desc.label = {path.c_str(), path.size()};
     tex_desc.size = {texture->width_, texture->height_, 1};
     tex_desc.format = format;
-    tex_desc.usage = wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopyDst;
+    tex_desc.usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst;
     tex_desc.mipLevelCount = ktx_texture->numLevels;
-    texture->texture_ = renderer.device().CreateTexture(&tex_desc);
+    tex_desc.dimension = WGPUTextureDimension_2D;
+    tex_desc.sampleCount = 1;
+    texture->texture_ = wgpuDeviceCreateTexture(renderer.device(), &tex_desc);
 
     // Upload mip levels
     for (uint32_t level = 0; level < ktx_texture->numLevels; ++level) {
         size_t offset;
         ktxTexture2_GetImageOffset(ktx_texture, level, 0, 0, &offset);
-        size_t size = ktxTexture2_GetImageSize(ktx_texture, level);
+        size_t data_size = ktxTexture2_GetImageSize(ktx_texture, level);
 
         uint32_t mip_width = std::max(1u, texture->width_ >> level);
         uint32_t mip_height = std::max(1u, texture->height_ >> level);
 
-        wgpu::ImageCopyTexture dest{};
+        WGPUTexelCopyTextureInfo dest{};
         dest.texture = texture->texture_;
         dest.mipLevel = level;
-        wgpu::TextureDataLayout layout{};
-        layout.bytesPerRow = 4 * mip_width; // Simplified, ASTC block size may differ
+        WGPUTexelCopyBufferLayout layout{};
+        layout.bytesPerRow = 4 * mip_width;
         layout.rowsPerImage = mip_height;
-        wgpu::Extent3D extent{mip_width, mip_height, 1};
+        WGPUExtent3D extent{mip_width, mip_height, 1};
 
-        renderer.queue().WriteTexture(
-            &dest, ktx_texture->pData + offset, size, &layout, &extent);
+        wgpuQueueWriteTexture(renderer.queue(),
+            &dest, ktx_texture->pData + offset, data_size, &layout, &extent);
     }
 
     ktxTexture_Destroy(ktxTexture(ktx_texture));
 
-    texture->view_ = texture->texture_.CreateView();
+    WGPUTextureViewDescriptor view_desc{};
+    texture->view_ = wgpuTextureCreateView(texture->texture_, &view_desc);
 
-    wgpu::SamplerDescriptor sampler_desc{};
-    sampler_desc.magFilter = wgpu::FilterMode::Linear;
-    sampler_desc.minFilter = wgpu::FilterMode::Linear;
-    sampler_desc.mipmapFilter = wgpu::MipmapFilterMode::Linear;
-    texture->sampler_ = renderer.device().CreateSampler(&sampler_desc);
+    WGPUSamplerDescriptor sampler_desc{};
+    sampler_desc.magFilter = WGPUFilterMode_Linear;
+    sampler_desc.minFilter = WGPUFilterMode_Linear;
+    sampler_desc.mipmapFilter = WGPUMipmapFilterMode_Linear;
+    texture->sampler_ = wgpuDeviceCreateSampler(renderer.device(), &sampler_desc);
 
     log::renderer().info("Loaded KTX texture: {} ({}x{}, {} mips)", path,
         texture->width_, texture->height_, ktx_texture->numLevels);

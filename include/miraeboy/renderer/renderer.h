@@ -1,6 +1,6 @@
 #pragma once
 
-#include <webgpu/webgpu_cpp.h>
+#include <webgpu.h>
 #include <glm/glm.hpp>
 #include <memory>
 #include <string>
@@ -27,9 +27,9 @@ public:
     void resize(uint32_t width, uint32_t height);
     void shutdown();
 
-    wgpu::Device& device();
-    wgpu::Queue& queue();
-    wgpu::TextureFormat surface_format() const;
+    WGPUDevice device() const { return device_; }
+    WGPUQueue queue() const { return queue_; }
+    WGPUTextureFormat surface_format() const { return surface_format_; }
 
     uint32_t width() const { return config_.width; }
     uint32_t height() const { return config_.height; }
@@ -37,12 +37,12 @@ public:
 private:
     RenderConfig config_;
 
-    wgpu::Instance instance_;
-    wgpu::Adapter adapter_;
-    wgpu::Device device_;
-    wgpu::Queue queue_;
-    wgpu::Surface surface_;
-    wgpu::TextureFormat surface_format_ = wgpu::TextureFormat::BGRA8Unorm;
+    WGPUInstance instance_ = nullptr;
+    WGPUAdapter adapter_ = nullptr;
+    WGPUDevice device_ = nullptr;
+    WGPUQueue queue_ = nullptr;
+    WGPUSurface surface_ = nullptr;
+    WGPUTextureFormat surface_format_ = WGPUTextureFormat_BGRA8Unorm;
 };
 
 } // namespace miraeboy

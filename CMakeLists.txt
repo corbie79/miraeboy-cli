@@ -14,15 +14,55 @@ option(MIRAEBOY_ENABLE_SCRIPTING "Enable Lua scripting via sol2" OFF)
 # ──────────────────────────────────────────────
 include(cmake/CPM.cmake)
 
-# Dawn (WebGPU)
+# wgpu-native (WebGPU)
+# Pre-built binaries are downloaded per platform
+set(WGPU_VERSION "22.1.0.5")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|amd64|AMD64")
+        set(WGPU_ARCH "x86_64-linux")
+    else()
+        set(WGPU_ARCH "aarch64-linux")
+    endif()
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Windows")
+    set(WGPU_ARCH "x86_64-windows-msvc")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
+        set(WGPU_ARCH "aarch64-macos")
+    else()
+        set(WGPU_ARCH "x86_64-macos")
+    endif()
+endif()
+
 CPMAddPackage(
-    NAME dawn
-    GIT_REPOSITORY https://dawn.googlesource.com/dawn
-    GIT_TAG main
-    OPTIONS
-        "DAWN_FETCH_DEPENDENCIES ON"
-        "DAWN_BUILD_SAMPLES OFF"
+    NAME wgpu
+    URL "https://github.com/gfx-rs/wgpu-native/releases/download/v${WGPU_VERSION}/wgpu-${WGPU_ARCH}-release.zip"
+    DOWNLOAD_ONLY YES
 )
+
+if(wgpu_ADDED)
+    add_library(wgpu STATIC IMPORTED GLOBAL)
+    target_include_directories(wgpu INTERFACE ${wgpu_SOURCE_DIR})
+
+    if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
+        set_target_properties(wgpu PROPERTIES
+            IMPORTED_LOCATION "${wgpu_SOURCE_DIR}/libwgpu_native.lib"
+        )
+        target_link_libraries(wgpu INTERFACE d3dcompiler ws2_32 userenv bcrypt ntdll opengl32)
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+        set_target_properties(wgpu PROPERTIES
+            IMPORTED_LOCATION "${wgpu_SOURCE_DIR}/libwgpu_native.a"
+        )
+        target_link_libraries(wgpu INTERFACE
+            "-framework Metal" "-framework MetalKit" "-framework QuartzCore"
+            "-framework CoreGraphics" "-framework IOKit" "-framework IOSurface"
+        )
+    else()
+        set_target_properties(wgpu PROPERTIES
+            IMPORTED_LOCATION "${wgpu_SOURCE_DIR}/libwgpu_native.a"
+        )
+        target_link_libraries(wgpu INTERFACE vulkan dl pthread m)
+    endif()
+endif()
 
 # GLM
 CPMAddPackage(
@@ -167,8 +207,7 @@ target_include_directories(miraeboy_engine
 
 target_link_libraries(miraeboy_engine
     PUBLIC
-        webgpu_dawn
-        webgpu_cpp
+        wgpu
         glm::glm
         EnTT::EnTT
         stb
