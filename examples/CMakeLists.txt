@@ -1,0 +1,2 @@
+add_executable(hello_miraeboy hello_miraeboy.cpp)
+target_link_libraries(hello_miraeboy PRIVATE miraeboy_engine)

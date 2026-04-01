@@ -1,0 +1,12 @@
+build/
+cmake-build-*/
+.cache/
+.vs/
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+compile_commands.json
+miraeboy.log
+CPM_modules/
